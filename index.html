@@ -14,6 +14,18 @@
 	<section class="time">
 		<div id="time"></div>
 	</section>
+	<section class="pomodoro hidden" id="pomodoro">
+		<div>
+			<button class="button mode" data-mode="pomodoro">pomodoro</button>
+			<button class="button mode" data-mode="break">break</button>
+			<button class="button mode" data-mode="long">long break</button>
+		</div>
+		<div class="pomodoro-row">
+			<span id="pomodoro-time" class="pomodoro-time">25:00</span>
+			<button class="button" id="pomodoro-start">start</button>
+			<button class="button" id="pomodoro-reset">reset</button>
+		</div>
+	</section>
 	<section class="list">
 	</section>
 	<section class="edit">
@@ -37,6 +49,26 @@
 					<option value="sans-serif">sans-serif</option>
 					<option value="serif">serif</option>
 				</select>
+			</div>
+			<div>
+				pomodoro: <select id="pomodoro-enabled">
+					<option value="off">off</option>
+					<option value="on">on</option>
+				</select>
+			</div>
+			<div class="hidden" id="pomodoro-settings">
+				<div>
+					minutes:
+					<input type="number" id="minutes-pomodoro" min="1" max="180" title="pomodoro"> /
+					<input type="number" id="minutes-break" min="1" max="180" title="break"> /
+					<input type="number" id="minutes-long" min="1" max="180" title="long break">
+				</div>
+				<div>
+					focus (hide links during a pomodoro): <select id="pomodoro-focus">
+						<option value="off">off</option>
+						<option value="on">on</option>
+					</select>
+				</div>
 			</div>
 		</div>
 		<button id="edit-button" class="button edit-button">edit</button>

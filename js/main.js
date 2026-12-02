@@ -8,10 +8,25 @@ var listParent;
 var textarea;
 var themeSelect;
 var fontSelect;
+var pomodoroSection;
+var pomodoroTime;
+var startButton;
+var modeButtons;
+var pomodoroEnabledSelect;
+var pomodoroFocusSelect;
+var pomodoroSettings;
+var defaultDurations = { pomodoro: 25, break: 5, long: 15 };
 var options = {
   theme: 'light',
-  font: 'monospace'
+  font: 'monospace',
+  pomodoro: false,
+  focus: false,
+  durations: { pomodoro: 25, break: 5, long: 15 }
 };
+// Timer state lives in local storage (per device). endsAt is set while running,
+// remaining while paused. background.js ends sessions and picks the next mode.
+var pomo = { mode: 'pomodoro', endsAt: null, remaining: null, completed: 0 };
+var checkSent = false;
 
 // chrome.storage is async, so apply this device's last theme now to avoid painting the wrong one first.
 try {
@@ -30,6 +45,28 @@ function init() {
   fontSelect.addEventListener('change', changeFont, false);
   document.getElementById('edit-button').addEventListener('click', editLinks);
 
+  pomodoroSection = document.getElementById('pomodoro');
+  pomodoroTime = document.getElementById('pomodoro-time');
+  startButton = document.getElementById('pomodoro-start');
+  startButton.addEventListener('click', startPause);
+  document.getElementById('pomodoro-reset').addEventListener('click', function() {
+    stopPomodoro(pomo.mode);
+  });
+  modeButtons = document.querySelectorAll('.pomodoro .mode');
+  for (var i = 0; i < modeButtons.length; i++) {
+    modeButtons[i].addEventListener('click', function(e) {
+      stopPomodoro(e.target.dataset.mode);
+    });
+  }
+  pomodoroEnabledSelect = document.getElementById('pomodoro-enabled');
+  pomodoroEnabledSelect.addEventListener('change', changePomodoroEnabled, false);
+  pomodoroFocusSelect = document.getElementById('pomodoro-focus');
+  pomodoroFocusSelect.addEventListener('change', changeFocus, false);
+  pomodoroSettings = document.getElementById('pomodoro-settings');
+  for (var mode in defaultDurations) {
+    document.getElementById('minutes-' + mode).addEventListener('change', changeDuration, false);
+  }
+
   timeElem = document.getElementById('time');
   editSection = document.getElementById('edit');
   load();
@@ -37,6 +74,7 @@ function init() {
 
   time();
   setInterval(time, 1000);
+  setInterval(renderPomodoro, 250);
 }
 
 function load() {
@@ -47,14 +85,31 @@ function load() {
     renderLinks(item.links);
   });
   api.storage.sync.get('options', function(item) {
-    options = item.options || options;
+    options = withDefaults(item.options);
     loadTheme(options.theme);
     loadFont(options.font);
+    loadPomodoroOptions();
   });
+  api.storage.local.get('pomodoro', function(item) {
+    if (item.pomodoro) pomo = item.pomodoro;
+    renderPomodoro();
+  });
+}
+
+// Options saved by older versions don't have the pomodoro keys.
+function withDefaults(saved) {
+  var result = Object.assign({}, options, saved);
+  result.durations = Object.assign({}, defaultDurations, saved && saved.durations);
+  return result;
 }
 
 // Fires for saves in this tab, other open tabs and other devices.
 function onStorageChanged(changes, area) {
+  if (area === 'local' && changes.pomodoro) {
+    pomo = changes.pomodoro.newValue || { mode: 'pomodoro', endsAt: null, remaining: null, completed: 0 };
+    checkSent = false;
+    renderPomodoro();
+  }
   if (area !== 'sync') return;
 
   if (changes.links) {
@@ -67,9 +122,10 @@ function onStorageChanged(changes, area) {
   }
 
   if (changes.options && changes.options.newValue) {
-    options = changes.options.newValue;
+    options = withDefaults(changes.options.newValue);
     loadTheme(options.theme);
     loadFont(options.font);
+    loadPomodoroOptions();
   }
 }
 
@@ -201,4 +257,97 @@ function time() {
   if (min < 10) { min = '0' + min; }
 
   timeElem.textContent = hr + ':' + min;
+}
+
+// pomodoro
+
+function loadPomodoroOptions() {
+  pomodoroEnabledSelect.value = options.pomodoro ? 'on' : 'off';
+  pomodoroFocusSelect.value = options.focus ? 'on' : 'off';
+  for (var mode in defaultDurations) {
+    document.getElementById('minutes-' + mode).value = options.durations[mode];
+  }
+  pomodoroSettings.classList.toggle('hidden', !options.pomodoro);
+  pomodoroSection.classList.toggle('hidden', !options.pomodoro);
+  renderPomodoro();
+}
+
+function changePomodoroEnabled(e) {
+  options.pomodoro = e.target.value === 'on';
+  // Don't leave a hidden timer running that will notify later.
+  if (!options.pomodoro) stopPomodoro(pomo.mode);
+  loadPomodoroOptions();
+  api.storage.sync.set({ options: options });
+}
+
+function changeFocus(e) {
+  options.focus = e.target.value === 'on';
+  renderPomodoro();
+  api.storage.sync.set({ options: options });
+}
+
+function changeDuration(e) {
+  var mode = e.target.id.replace('minutes-', '');
+  var minutes = parseInt(e.target.value, 10);
+  if (isNaN(minutes)) minutes = options.durations[mode];
+  minutes = Math.min(180, Math.max(1, minutes));
+  e.target.value = minutes;
+  options.durations[mode] = minutes;
+  renderPomodoro();
+  api.storage.sync.set({ options: options });
+}
+
+function setPomodoro(changes) {
+  pomo = Object.assign({}, pomo, changes);
+  renderPomodoro();
+  api.storage.local.set({ pomodoro: pomo });
+}
+
+function startPause() {
+  if (pomo.endsAt) {
+    api.alarms.clear('pomodoro');
+    setPomodoro({ endsAt: null, remaining: Math.max(0, pomo.endsAt - Date.now()) });
+  } else {
+    var endsAt = Date.now() + (pomo.remaining || options.durations[pomo.mode] * 60000);
+    api.alarms.create('pomodoro', { when: endsAt });
+    setPomodoro({ endsAt: endsAt, remaining: null });
+  }
+}
+
+function stopPomodoro(mode) {
+  api.alarms.clear('pomodoro');
+  setPomodoro({ mode: mode, endsAt: null, remaining: null });
+}
+
+function renderPomodoro() {
+  if (!pomodoroSection) return;
+  var running = !!pomo.endsAt;
+  var ms;
+  if (running) {
+    ms = pomo.endsAt - Date.now();
+  } else if (pomo.remaining) {
+    ms = pomo.remaining;
+  } else {
+    ms = options.durations[pomo.mode] * 60000;
+  }
+
+  if (ms <= 0) {
+    ms = 0;
+    // Alarms can fire up to 30s late, so ask background.js to end it now.
+    if (running && !checkSent) {
+      checkSent = true;
+      api.runtime.sendMessage({ type: 'pomodoro-check' }).catch(function() {});
+    }
+  }
+
+  var secs = Math.ceil(ms / 1000);
+  var min = Math.floor(secs / 60);
+  var sec = secs % 60;
+  pomodoroTime.textContent = (min < 10 ? '0' + min : min) + ':' + (sec < 10 ? '0' + sec : sec);
+  startButton.textContent = running ? 'pause' : 'start';
+
+  for (var i = 0; i < modeButtons.length; i++) {
+    modeButtons[i].classList.toggle('active', modeButtons[i].dataset.mode === pomo.mode);
+  }
+  listParent.classList.toggle('hidden', options.pomodoro && options.focus && running && pomo.mode === 'pomodoro');
 }
