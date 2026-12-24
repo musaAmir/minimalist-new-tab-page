@@ -47,6 +47,8 @@ function finishIfDue() {
     return api.storage.local.set({
       pomodoro: { mode: next, endsAt: null, remaining: null, completed: completed }
     }).then(function() {
+      // Optional permission: the API is missing until the user allows it.
+      if (!api.notifications) return;
       return api.notifications.create('pomodoro', {
         type: 'basic',
         iconUrl: 'icons/icon128.png',

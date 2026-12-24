@@ -141,6 +141,9 @@ li+.header {
   overflow: auto;
   outline: none;
 }
+.edit textarea:focus-visible {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
 
 ul {
   list-style: none;

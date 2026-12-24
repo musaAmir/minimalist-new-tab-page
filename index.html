@@ -30,9 +30,9 @@
 	</section>
 	<section class="edit">
 		<div class="hidden" id="edit">
-			<textarea id="textarea" placeholder="duckduckgo.com ddg"></textarea>
+			<textarea id="textarea" aria-label="Links, one per line" placeholder="duckduckgo.com ddg"></textarea>
 			<div>
-				theme: <select id="theme">
+				<label for="theme">theme:</label> <select id="theme">
 					<option value="light">light</option>
 					<option value="dark">dark</option>
 					<option value="black">black</option>
@@ -43,7 +43,7 @@
 				</select>
 			</div>
 			<div>
-				font: <select id="font">
+				<label for="font">font:</label> <select id="font">
 					<option value="system">system</option>
 					<option value="monospace">monospace</option>
 					<option value="sans-serif">sans-serif</option>
@@ -51,7 +51,13 @@
 				</select>
 			</div>
 			<div>
-				pomodoro: <select id="pomodoro-enabled">
+				<label for="clock">clock:</label> <select id="clock">
+					<option value="12">12-hour</option>
+					<option value="24">24-hour</option>
+				</select>
+			</div>
+			<div>
+				<label for="pomodoro-enabled">pomodoro:</label> <select id="pomodoro-enabled">
 					<option value="off">off</option>
 					<option value="on">on</option>
 				</select>
@@ -59,19 +65,19 @@
 			<div class="hidden" id="pomodoro-settings">
 				<div>
 					minutes:
-					<input type="number" id="minutes-pomodoro" min="1" max="180" title="pomodoro"> /
-					<input type="number" id="minutes-break" min="1" max="180" title="break"> /
-					<input type="number" id="minutes-long" min="1" max="180" title="long break">
+					<input type="number" id="minutes-pomodoro" min="1" max="180" title="pomodoro" aria-label="pomodoro minutes"> /
+					<input type="number" id="minutes-break" min="1" max="180" title="break" aria-label="break minutes"> /
+					<input type="number" id="minutes-long" min="1" max="180" title="long break" aria-label="long break minutes">
 				</div>
 				<div>
-					focus (hide links during a pomodoro): <select id="pomodoro-focus">
+					<label for="pomodoro-focus">focus (hide links during a pomodoro):</label> <select id="pomodoro-focus">
 						<option value="off">off</option>
 						<option value="on">on</option>
 					</select>
 				</div>
 			</div>
 		</div>
-		<button id="edit-button" class="button edit-button">edit</button>
+		<button id="edit-button" class="button edit-button" aria-expanded="false" aria-controls="edit">edit</button>
 	</section>
 </div>
 </body>

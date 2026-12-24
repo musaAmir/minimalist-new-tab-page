@@ -4,3 +4,4 @@ node_modules/
 *.crx
 *.pem
 .claude/
+package-lock.json
