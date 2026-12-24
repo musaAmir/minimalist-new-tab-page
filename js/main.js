@@ -8,6 +8,8 @@ var listParent;
 var textarea;
 var themeSelect;
 var fontSelect;
+var clockSelect;
+var editButton;
 var pomodoroSection;
 var pomodoroTime;
 var startButton;
@@ -19,6 +21,7 @@ var defaultDurations = { pomodoro: 25, break: 5, long: 15 };
 var options = {
   theme: 'light',
   font: 'monospace',
+  clock: '12',
   pomodoro: false,
   focus: false,
   durations: { pomodoro: 25, break: 5, long: 15 }
@@ -28,8 +31,9 @@ var options = {
 var pomo = { mode: 'pomodoro', endsAt: null, remaining: null, completed: 0 };
 var checkSent = false;
 
-// chrome.storage is async, so apply this device's last theme now to avoid painting the wrong one first.
+// chrome.storage is async, so apply this device's last theme and clock now to avoid painting the wrong one first.
 try {
+  options.clock = localStorage.getItem('clock') || options.clock;
   document.body.setAttribute('class', localStorage.getItem('bodyClass') || options.theme + ' ' + options.font);
 } catch (e) {}
 
@@ -43,7 +47,10 @@ function init() {
   themeSelect.addEventListener('change', changeTheme, false);
   fontSelect = document.getElementById('font');
   fontSelect.addEventListener('change', changeFont, false);
-  document.getElementById('edit-button').addEventListener('click', editLinks);
+  clockSelect = document.getElementById('clock');
+  clockSelect.addEventListener('change', changeClock, false);
+  editButton = document.getElementById('edit-button');
+  editButton.addEventListener('click', editLinks);
 
   pomodoroSection = document.getElementById('pomodoro');
   pomodoroTime = document.getElementById('pomodoro-time');
@@ -88,6 +95,7 @@ function load() {
     options = withDefaults(item.options);
     loadTheme(options.theme);
     loadFont(options.font);
+    loadClock(options.clock);
     loadPomodoroOptions();
   });
   api.storage.local.get('pomodoro', function(item) {
@@ -98,7 +106,7 @@ function load() {
 
 // Options saved by older versions don't have the pomodoro keys.
 function withDefaults(saved) {
-  var result = Object.assign({}, options, saved);
+  var result = Object.assign({}, options, { clock: '12' }, saved);
   result.durations = Object.assign({}, defaultDurations, saved && saved.durations);
   return result;
 }
@@ -123,8 +131,11 @@ function onStorageChanged(changes, area) {
 
   if (changes.options && changes.options.newValue) {
     options = withDefaults(changes.options.newValue);
+    // Turned off on another device: don't leave a hidden timer that will notify later.
+    if (!options.pomodoro && pomo.endsAt) stopPomodoro(pomo.mode);
     loadTheme(options.theme);
     loadFont(options.font);
+    loadClock(options.clock);
     loadPomodoroOptions();
   }
 }
@@ -146,6 +157,7 @@ function parseLinks(links) {
 function createLinks(linksArr) {
   var httpRegex = /^https?:\/\//i;
   var urlRegex = /^\S+\.\S+/;
+  var localhostRegex = /^localhost(:\d+|\/)/i;
   var lastRowWasHeader = false;
 
   var list = document.createElement('ul');
@@ -175,11 +187,11 @@ function createLinks(linksArr) {
     }
 
     var firstWord = row.split(/\s/)[0];
-    if (httpRegex.test(firstWord) || urlRegex.test(firstWord)) {
+    if (httpRegex.test(firstWord) || urlRegex.test(firstWord) || localhostRegex.test(firstWord)) {
       var a = document.createElement('a');
       var link = firstWord;
       if (!httpRegex.test(link)) {
-        link = 'https://' + link;
+        link = (localhostRegex.test(link) ? 'http://' : 'https://') + link;
       }
       a.setAttribute('href', link);
       var spaceIndex = row.search(/\s/);
@@ -202,16 +214,23 @@ function createLinks(linksArr) {
   listParent.appendChild(list);
 }
 
+function setEditorOpen(open) {
+  editSection.classList.toggle('hidden', !open);
+  editButton.setAttribute('aria-expanded', String(open));
+}
+
 function editLinks() {
-  if (!editSection.classList.toggle('hidden')) {
+  if (editSection.classList.contains('hidden')) {
+    setEditorOpen(true);
     return;
   }
+  setEditorOpen(false);
 
   var links = textarea.value.trim();
   if (links != _links) {
     api.storage.sync.set({ links: links }).catch(function(err) {
       // Keep the editor open so the typed text isn't lost (sync allows about 8 KB per item).
-      editSection.classList.remove('hidden');
+      setEditorOpen(true);
       alert('Your links were not saved: ' + err.message + '\n\nChrome sync allows about 8 KB of links. Your text is still in the editor.');
     });
   }
@@ -239,6 +258,20 @@ function loadFont(font) {
   setBodyClass();
 }
 
+function changeClock(e) {
+  loadClock(e.target.value);
+  api.storage.sync.set({ options: options });
+}
+
+function loadClock(clock) {
+  options.clock = clock;
+  clockSelect.value = clock;
+  time();
+  try {
+    localStorage.setItem('clock', clock);
+  } catch (e) {}
+}
+
 function setBodyClass() {
   body.setAttribute('class', options.theme + ' ' + options.font);
   try {
@@ -251,12 +284,19 @@ function time() {
   var hr = d.getHours();
   var min = d.getMinutes();
 
-  hr = hr % 12;
-  if (hr === 0) { hr = 12; }
+  if (options.clock !== '24') {
+    hr = hr % 12;
+    if (hr === 0) { hr = 12; }
+  }
   if (hr < 10) { hr = '0' + hr; }
   if (min < 10) { min = '0' + min; }
 
-  timeElem.textContent = hr + ':' + min;
+  setText(timeElem, hr + ':' + min);
+}
+
+// Leave the page alone when nothing changed: this runs several times a second in every open tab.
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
 }
 
 // pomodoro
@@ -274,6 +314,8 @@ function loadPomodoroOptions() {
 
 function changePomodoroEnabled(e) {
   options.pomodoro = e.target.value === 'on';
+  // Turning it on again is a fresh chance to allow notifications.
+  if (options.pomodoro) setNotificationsAsked(false);
   // Don't leave a hidden timer running that will notify later.
   if (!options.pomodoro) stopPomodoro(pomo.mode);
   loadPomodoroOptions();
@@ -308,10 +350,33 @@ function startPause() {
     api.alarms.clear('pomodoro');
     setPomodoro({ endsAt: null, remaining: Math.max(0, pomo.endsAt - Date.now()) });
   } else {
+    askForNotifications();
     var endsAt = Date.now() + (pomo.remaining || options.durations[pomo.mode] * 60000);
     api.alarms.create('pomodoro', { when: endsAt });
     setPomodoro({ endsAt: endsAt, remaining: null });
   }
+}
+
+// Only people who use the timer are asked, the first time they press start (Chrome wants a click).
+// The timer works without notifications too, so the answer doesn't matter here.
+function askForNotifications() {
+  if (wereNotificationsAsked()) return;
+  setNotificationsAsked(true);
+  api.permissions.request({ permissions: ['notifications'] }).catch(function() {});
+}
+
+function wereNotificationsAsked() {
+  try {
+    return localStorage.getItem('notificationsAsked') === 'yes';
+  } catch (e) {
+    return false;
+  }
+}
+
+function setNotificationsAsked(asked) {
+  try {
+    localStorage.setItem('notificationsAsked', asked ? 'yes' : 'no');
+  } catch (e) {}
 }
 
 function stopPomodoro(mode) {
@@ -321,6 +386,10 @@ function stopPomodoro(mode) {
 
 function renderPomodoro() {
   if (!pomodoroSection) return;
+  if (!options.pomodoro) {
+    listParent.classList.remove('hidden');
+    return;
+  }
   var running = !!pomo.endsAt;
   var ms;
   if (running) {
@@ -343,11 +412,13 @@ function renderPomodoro() {
   var secs = Math.ceil(ms / 1000);
   var min = Math.floor(secs / 60);
   var sec = secs % 60;
-  pomodoroTime.textContent = (min < 10 ? '0' + min : min) + ':' + (sec < 10 ? '0' + sec : sec);
-  startButton.textContent = running ? 'pause' : 'start';
+  setText(pomodoroTime, (min < 10 ? '0' + min : min) + ':' + (sec < 10 ? '0' + sec : sec));
+  setText(startButton, running ? 'pause' : 'start');
 
   for (var i = 0; i < modeButtons.length; i++) {
-    modeButtons[i].classList.toggle('active', modeButtons[i].dataset.mode === pomo.mode);
+    var active = modeButtons[i].dataset.mode === pomo.mode;
+    modeButtons[i].classList.toggle('active', active);
+    modeButtons[i].setAttribute('aria-pressed', String(active));
   }
-  listParent.classList.toggle('hidden', options.pomodoro && options.focus && running && pomo.mode === 'pomodoro');
+  listParent.classList.toggle('hidden', options.focus && running && pomo.mode === 'pomodoro');
 }
