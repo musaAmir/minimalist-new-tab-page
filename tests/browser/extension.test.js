@@ -26,6 +26,7 @@ const activeMode = () => page.textContent('.pomodoro .mode.active');
 async function turnTimerOn() {
   await page.click('#edit-button');
   await page.selectOption('#pomodoro-enabled', 'on');
+  await page.click('#edit-button');
 }
 
 test('a new tab shows this page, and nothing asks for notifications', async () => {
@@ -62,6 +63,15 @@ test('the 24-hour clock works, is remembered and reaches other tabs', async () =
   await until(async () => /^15:/.test(await other.textContent('#time')), 'the other tab');
   await openNewTab(page);
   assert.equal(await page.inputValue('#clock'), '24');
+});
+
+test('all of the edit panel can be reached in a low window', async () => {
+  await turnTimerOn();
+  await page.setViewportSize({ width: 1000, height: 450 });
+  await page.click('#edit-button');
+  await page.click('#textarea');
+  assert.ok(await page.evaluate(() => document.getElementById('edit').getBoundingClientRect().top) >= 0);
+  await page.selectOption('#pomodoro-focus', 'on');
 });
 
 test('the timer runs when the notification question is turned down, and asks only once', async () => {
@@ -107,6 +117,7 @@ test('turning the timer off in one tab stops it in the other', async () => {
   await page.evaluate(() => { localStorage.setItem('notificationsAsked', 'yes'); });
   await page.click('#pomodoro-start');
   await until(async () => (await other.textContent('#pomodoro-start')) === 'pause', 'the other tab');
+  await page.click('#edit-button');
   await page.selectOption('#pomodoro-enabled', 'off');
   await until(() => other.isHidden('#pomodoro'), 'the timer to disappear');
   assert.equal(await worker.evaluate(() => chrome.alarms.get('pomodoro')), undefined);

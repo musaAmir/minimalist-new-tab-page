@@ -123,6 +123,9 @@ li+.header {
   left: 0;
 }
 #edit {
+  box-sizing: border-box;
+  max-height: calc(100vh - 6rem);
+  overflow: auto;
   padding: 1rem;
   border-radius: 0.25rem;
   margin-left: -1rem;
